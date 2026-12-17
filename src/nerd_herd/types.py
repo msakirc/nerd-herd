@@ -261,6 +261,10 @@ class QueueProfile:
     by_capability: dict[str, int] = field(default_factory=dict)
     projected_tokens: int = 0
     projected_calls: int = 0
+    # Ready tasks that need an LLM (excludes image and mechanical tasks).
+    # total_ready_count counts EVERY ready task — including the image task
+    # being admitted — so it cannot say whether LLM work is waiting.
+    llm_ready_count: int = 0
 
 
 @dataclass
@@ -293,6 +297,12 @@ class SystemSnapshot:
     ram_available_mb: int = 0
     ram_total_mb: int = 0
     external_gpu_fraction: float = 0.0  # cached from the 30s auto-detect loop
+    # GPU busy % (NVML utilization): median of the sidecar's 2s samples over
+    # the last 30s, so a desktop blip can't read as a busy GPU (falls back to
+    # one live read before the window fills). The only GPU-idleness signal
+    # that works on Windows/WDDM, where per-process VRAM reads N/A and
+    # external_gpu_fraction therefore stays 0.
+    gpu_utilization_pct: int = 0
     # Process-level local-inference liveness: True while llama-server is
     # structurally unbootable (≥5 consecutive load failures). Overlaid in-process
     # by the selector from the nerd_herd client cache (the sidecar has no

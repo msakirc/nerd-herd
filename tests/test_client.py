@@ -337,7 +337,7 @@ def test_parse_snapshot_field_completeness_guard():
         queue_profile=QueueProfile(
             hard_tasks_count=3, total_ready_count=7,
             by_difficulty={7: 2, 5: 1}, by_capability={"code": 4},
-            projected_tokens=120000, projected_calls=9,
+            projected_tokens=120000, projected_calls=9, llm_ready_count=4,
         ),
         in_flight_calls=[InFlightCall(
             call_id="c1", task_id=42, category="main_work", model="m1",
@@ -352,6 +352,7 @@ def test_parse_snapshot_field_completeness_guard():
         ram_available_mb=4000,
         ram_total_mb=32000,
         external_gpu_fraction=0.7,
+        gpu_utilization_pct=55,
         local_inference_down=True,
     )
 
@@ -413,6 +414,7 @@ def test_snapshot_overlay_passthrough_field_completeness():
         ram_available_mb=4000,
         ram_total_mb=32000,
         external_gpu_fraction=0.7,
+        gpu_utilization_pct=55,
         local_inference_down=True,
     )
 

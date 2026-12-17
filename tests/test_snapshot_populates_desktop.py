@@ -18,3 +18,22 @@ def test_snapshot_carries_desktop_signals(monkeypatch):
     assert snap.ram_available_mb == 4000
     assert snap.ram_total_mb == 32000
     assert snap.external_gpu_fraction == 0.7
+
+
+def test_snapshot_carries_gpu_utilization(monkeypatch):
+    """Busy-% is the only GPU-idleness signal that works on Windows/WDDM,
+    where per-process VRAM reads N/A (external_gpu_fraction stays 0)."""
+    from nerd_herd.types import GPUState
+    nh = NerdHerd(metrics_port=0)
+    monkeypatch.setattr(nh._gpu, "gpu_state",
+                        lambda: GPUState(available=True, vram_free_mb=6000,
+                                         gpu_utilization_pct=42))
+    assert nh.snapshot().gpu_utilization_pct == 42
+
+
+def test_snapshot_gpu_utilization_zero_without_gpu(monkeypatch):
+    from nerd_herd.types import GPUState
+    nh = NerdHerd(metrics_port=0)
+    monkeypatch.setattr(nh._gpu, "gpu_state",
+                        lambda: GPUState(available=False, gpu_utilization_pct=99))
+    assert nh.snapshot().gpu_utilization_pct == 0

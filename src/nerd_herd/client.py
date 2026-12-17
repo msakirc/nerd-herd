@@ -496,6 +496,7 @@ class NerdHerdClient:
                 },
                 projected_tokens=int(qp_data.get("projected_tokens", 0) or 0),
                 projected_calls=int(qp_data.get("projected_calls", 0) or 0),
+                llm_ready_count=int(qp_data.get("llm_ready_count", 0) or 0),
             )
 
         return SystemSnapshot(
@@ -522,6 +523,7 @@ class NerdHerdClient:
             ram_available_mb=int(data.get("ram_available_mb", 0)),
             ram_total_mb=int(data.get("ram_total_mb", 0)),
             external_gpu_fraction=float(data.get("external_gpu_fraction", 0.0)),
+            gpu_utilization_pct=int(data.get("gpu_utilization_pct", 0) or 0),
             # Round-trip the liveness flag so a field-drop is caught by the
             # completeness guard. In practice the selector overlays the live
             # value from this client's own cache (is_local_inference_down); the

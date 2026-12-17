@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import os
+import statistics
 import time
+from collections import deque
 
 from prometheus_client import Gauge
 
@@ -12,6 +14,12 @@ from nerd_herd.types import GPUState, SystemState, ExternalGPUUsage
 from nerd_herd.platform import get_process_tree_pids
 
 logger = get_logger("nerd_herd.gpu")
+
+# Utilization window (see GPUCollector.utilization_pct). 2s samples over 30s:
+# a desktop blip can't flip the median, a sustained load (game, encode) does.
+UTIL_SAMPLE_S = 2.0
+UTIL_WINDOW_S = 30.0
+UTIL_MIN_SAMPLES = 3
 
 # Try to import pynvml — graceful degradation if unavailable
 try:
@@ -54,6 +62,7 @@ class GPUCollector:
         self._last_poll: float = 0.0
         self._cache_ttl = cache_ttl
         self._our_pids: set[int] | None = None
+        self._util_samples: deque[tuple[float, int]] = deque(maxlen=128)
         self._init_nvml()
 
     def _init_nvml(self) -> None:
@@ -131,6 +140,33 @@ class GPUCollector:
 
     def invalidate_cache(self) -> None:
         self._last_poll = 0.0
+
+    # ── Utilization window ────────────────────────────────────────────────
+    # One NVML utilization read is a sub-second average: desktop apps
+    # (browser, dwm, a streaming encoder) spike it, so it can't tell "someone
+    # else is using the GPU" from a blip (live 2026-12-15: re-samples 57, 2,
+    # 3, 17 on an otherwise idle GPU sent /image to cloud). The sidecar's
+    # sampler loop feeds this window; decisions read its median.
+
+    def sample_utilization(self) -> None:
+        """One cheap NVML utilization read into the window."""
+        if not self._nvml_ok:
+            return
+        util = _pynvml.nvmlDeviceGetUtilizationRates(self._handle)
+        self.record_utilization(int(util.gpu))
+
+    def record_utilization(self, pct: int, ts: float | None = None) -> None:
+        self._util_samples.append((time.time() if ts is None else ts, int(pct)))
+
+    def utilization_pct(self, instant: int) -> int:
+        """Median GPU utilization over the last UTIL_WINDOW_S. With fewer than
+        UTIL_MIN_SAMPLES in the window (sampler not running: in-process
+        callers, tests, first seconds after start) *instant* is all there is."""
+        cutoff = time.time() - UTIL_WINDOW_S
+        vals = [pct for ts, pct in list(self._util_samples) if ts >= cutoff]
+        if len(vals) < UTIL_MIN_SAMPLES:
+            return int(instant)
+        return int(round(statistics.median(vals)))
 
     def collect(self) -> dict[str, float | int | str]:
         s = self._get_state()

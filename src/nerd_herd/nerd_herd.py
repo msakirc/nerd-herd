@@ -1,10 +1,13 @@
 """NerdHerd — main facade for the observability package."""
 from __future__ import annotations
 
+import asyncio
 from typing import Callable
 
+from yazbunu import get_logger
+
 from nerd_herd.registry import CollectorRegistry, Collector
-from nerd_herd.gpu import GPUCollector
+from nerd_herd.gpu import GPUCollector, UTIL_SAMPLE_S
 from nerd_herd.load import LoadManager
 from nerd_herd.health import HealthRegistry
 from nerd_herd.inference import InferenceCollector
@@ -13,6 +16,8 @@ from nerd_herd.swap_budget import SwapBudget
 from nerd_herd.presence import PresenceCollector
 from nerd_herd.local_liveness import LocalLivenessTracker
 from nerd_herd.types import GPUState, HealthStatus, InFlightCall, LocalModelState, CloudProviderState, QueueProfile, SystemSnapshot
+
+logger = get_logger("nerd_herd.core")
 
 
 class NerdHerd:
@@ -72,15 +77,34 @@ class NerdHerd:
         self._image_server_resident: bool = False
         self._image_server_vram_mb: int = 0
 
+        self._util_task: asyncio.Task | None = None
+
     async def start(self) -> None:
         await self._server.start()
         if self._inference:
             await self._inference.start()
+        self._util_task = asyncio.create_task(self._util_sampler_loop())
+
+    async def _util_sampler_loop(self) -> None:
+        """Feed the GPU utilization window (GPUCollector.utilization_pct)."""
+        while True:
+            try:
+                self._gpu.sample_utilization()
+            except Exception as e:
+                logger.debug("GPU utilization sample failed", error=str(e))
+            await asyncio.sleep(UTIL_SAMPLE_S)
 
     async def start_auto_detect(self, notify_fn: Callable | None = None) -> None:
         await self._load.start_auto_detect(notify_fn)
 
     async def stop(self) -> None:
+        task, self._util_task = self._util_task, None
+        if task is not None:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
         await self._load.stop_auto_detect()
         if self._inference:
             await self._inference.stop()
@@ -211,6 +235,10 @@ class NerdHerd:
             ram_available_mb=int(sysstate.ram_available_mb),
             ram_total_mb=int(sysstate.ram_total_mb),
             external_gpu_fraction=float(self._load.get_external_gpu_fraction()),
+            gpu_utilization_pct=(
+                self._gpu.utilization_pct(instant=int(gpu.gpu_utilization_pct))
+                if gpu.available else 0
+            ),
         )
 
     def prometheus_lines(self) -> str:
